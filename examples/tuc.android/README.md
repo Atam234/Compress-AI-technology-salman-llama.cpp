@@ -19,4 +19,4 @@ The APK is at `app/build/outputs/apk/debug/`. The `TUC Android APK` GitHub workf
 2. Open TUC and tap the folder button to pick the file.
 3. When the model is loaded, type a message and tap send.
 
-Needs Android 9 (API 28) or newer, arm64 or x86_64.
+Needs Android 11 (API 30) or newer, arm64 or x86_64.
