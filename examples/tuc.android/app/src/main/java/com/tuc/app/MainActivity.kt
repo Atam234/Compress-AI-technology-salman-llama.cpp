@@ -1,5 +1,6 @@
 package com.tuc.app
 
+import android.app.ActivityManager
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -20,11 +21,15 @@ import com.arm.aichat.InferenceEngine
 import com.arm.aichat.gguf.GgufMetadata
 import com.arm.aichat.gguf.GgufMetadataReader
 import com.google.android.material.floatingactionbutton.FloatingActionButton
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -38,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var userActionFab: FloatingActionButton
 
     private lateinit var engine: InferenceEngine
+    private val engineReady = CompletableDeferred<InferenceEngine>()
     private var generationJob: Job? = null
 
     private var isModelReady = false
@@ -64,8 +70,17 @@ class MainActivity : AppCompatActivity() {
         userInputEt = findViewById(R.id.user_input)
         userActionFab = findViewById(R.id.fab)
 
+        showLastFailure()
+
         lifecycleScope.launch(Dispatchers.Default) {
-            engine = AiChat.getInferenceEngine(applicationContext)
+            try {
+                engine = AiChat.getInferenceEngine(applicationContext)
+                engineReady.complete(engine)
+            } catch (e: Throwable) {
+                Log.e(TAG, "Engine init failed", e)
+                engineReady.completeExceptionally(e)
+                withContext(Dispatchers.Main) { showError(getString(R.string.err_engine), e) }
+            }
         }
 
         userActionFab.setOnClickListener {
@@ -89,27 +104,43 @@ class MainActivity : AppCompatActivity() {
         userInputEt.setHint(R.string.hint_parsing)
 
         lifecycleScope.launch(Dispatchers.IO) {
-            contentResolver.openInputStream(uri)?.use {
-                GgufMetadataReader.create().readStructuredMetadata(it)
-            }?.let { metadata ->
+            try {
+                val metadata = contentResolver.openInputStream(uri)?.use {
+                    GgufMetadataReader.create().readStructuredMetadata(it)
+                } ?: error(getString(R.string.err_open))
                 Log.i(TAG, "GGUF parsed: \n$metadata")
                 val modelName = metadata.filename() + FILE_EXTENSION_GGUF
                 withContext(Dispatchers.Main) {
                     ggufTv.text = modelName
                 }
 
-                contentResolver.openInputStream(uri)?.use { input ->
+                val modelFile = contentResolver.openInputStream(uri)?.use { input ->
                     ensureModelFile(modelName, input)
-                }?.let { modelFile ->
-                    loadModel(modelName, modelFile)
+                } ?: error(getString(R.string.err_open))
 
+                val availMem = availableMemory()
+                if (modelFile.length() > availMem) {
                     withContext(Dispatchers.Main) {
-                        isModelReady = true
-                        userInputEt.setHint(R.string.hint_type)
-                        userInputEt.isEnabled = true
-                        userActionFab.setImageResource(R.drawable.outline_send_24)
-                        userActionFab.isEnabled = true
+                        ggufTv.text = getString(R.string.warn_memory, modelName, mb(modelFile.length()), mb(availMem))
                     }
+                }
+
+                loadModel(modelName, modelFile)
+
+                withContext(Dispatchers.Main) {
+                    ggufTv.text = modelName
+                    isModelReady = true
+                    userInputEt.setHint(R.string.hint_type)
+                    userInputEt.isEnabled = true
+                    userActionFab.setImageResource(R.drawable.outline_send_24)
+                    userActionFab.isEnabled = true
+                }
+            } catch (e: Throwable) {
+                Log.e(TAG, "Failed to load model", e)
+                withContext(Dispatchers.Main) {
+                    showError(getString(R.string.err_load), e)
+                    userInputEt.setHint(R.string.hint_pick_model)
+                    userActionFab.isEnabled = true
                 }
             }
         }
@@ -117,24 +148,83 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun ensureModelFile(modelName: String, input: InputStream) =
         withContext(Dispatchers.IO) {
-            File(ensureModelsDirectory(), modelName).also { file ->
-                if (!file.exists()) {
-                    withContext(Dispatchers.Main) {
-                        userInputEt.setHint(R.string.hint_copying)
-                    }
-                    FileOutputStream(file).use { input.copyTo(it) }
+            val file = File(ensureModelsDirectory(), modelName)
+            if (!file.exists()) {
+                withContext(Dispatchers.Main) {
+                    userInputEt.setHint(R.string.hint_copying)
+                }
+                // copy to temp file first, so a broken copy is never used as a model
+                val tmp = File(file.path + ".tmp")
+                try {
+                    FileOutputStream(tmp).use { input.copyTo(it) }
+                    check(tmp.renameTo(file)) { "Cannot rename ${tmp.name}" }
+                } finally {
+                    tmp.delete()
                 }
             }
+            file
         }
 
-    private suspend fun loadModel(modelName: String, modelFile: File) =
-        withContext(Dispatchers.IO) {
-            Log.i(TAG, "Loading model $modelName")
-            withContext(Dispatchers.Main) {
-                userInputEt.setHint(R.string.hint_loading)
-            }
-            engine.loadModel(modelFile.path)
+    private suspend fun loadModel(modelName: String, modelFile: File) {
+        Log.i(TAG, "Loading model $modelName")
+        withContext(Dispatchers.Main) {
+            userInputEt.setHint(R.string.hint_loading)
         }
+        engineReady.await()
+        val state = withTimeout(ENGINE_INIT_TIMEOUT_MS) {
+            engine.state.first { it is InferenceEngine.State.Initialized || it is InferenceEngine.State.Error }
+        }
+        if (state is InferenceEngine.State.Error) {
+            // reset error left by a previous failed load
+            engine.cleanUp()
+        }
+
+        // marker stays on disk if the process dies during load (for example out of memory)
+        val marker = loadingMarker()
+        marker.writeText(modelName)
+        try {
+            engine.loadModel(modelFile.path)
+        } catch (e: Throwable) {
+            // a model that fails to load is likely broken or unsupported, remove it so it can be picked again
+            modelFile.delete()
+            throw e
+        } finally {
+            marker.delete()
+        }
+    }
+
+    private fun availableMemory(): Long {
+        val info = ActivityManager.MemoryInfo()
+        getSystemService(ActivityManager::class.java).getMemoryInfo(info)
+        return info.availMem
+    }
+
+    private fun mb(bytes: Long) = bytes / (1024 * 1024)
+
+    private fun loadingMarker() = File(filesDir, LOADING_MARKER)
+
+    private fun showError(title: String, e: Throwable) {
+        ggufTv.maxLines = Int.MAX_VALUE
+        ggufTv.text = "$title\n\n${e.javaClass.simpleName}: ${e.message ?: ""}"
+    }
+
+    private fun showLastFailure() {
+        val crash = (application as TucApp).crashFile()
+        val marker = loadingMarker()
+        when {
+            crash.exists() -> {
+                ggufTv.maxLines = 12
+                ggufTv.text = getString(R.string.err_last_crash) + "\n\n" + crash.readText().take(1500)
+                crash.delete()
+            }
+            marker.exists() -> {
+                val name = marker.readText()
+                ggufTv.text = getString(R.string.err_last_load, name)
+                File(ensureModelsDirectory(), name).delete()
+                marker.delete()
+            }
+        }
+    }
 
     private fun handleUserInput() {
         val userMsg = userInputEt.text.toString().trim()
@@ -155,6 +245,10 @@ class MainActivity : AppCompatActivity() {
 
         generationJob = lifecycleScope.launch(Dispatchers.Default) {
             engine.sendUserPrompt(userMsg)
+                .catch { e ->
+                    Log.e(TAG, "Generation failed", e)
+                    withContext(Dispatchers.Main) { showError(getString(R.string.err_generate), e) }
+                }
                 .onCompletion {
                     withContext(Dispatchers.Main) {
                         userInputEt.isEnabled = true
@@ -195,6 +289,8 @@ class MainActivity : AppCompatActivity() {
 
         private const val DIRECTORY_MODELS = "models"
         private const val FILE_EXTENSION_GGUF = ".gguf"
+        private const val LOADING_MARKER = "loading_model.txt"
+        private const val ENGINE_INIT_TIMEOUT_MS = 30_000L
     }
 }
 

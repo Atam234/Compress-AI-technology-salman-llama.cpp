@@ -10,4 +10,11 @@
     <string name="toast_empty">Message is empty</string>
     <string name="cd_action">Pick model or send message</string>
     <string name="cd_logo">TUC logo</string>
+    <string name="err_engine">Cannot start the llama.cpp engine on this phone.</string>
+    <string name="err_open">Cannot open the selected file.</string>
+    <string name="err_load">Cannot load this model. Make sure it is a GGUF file and small enough for this phone (try a 0.5B-1.5B Q4 model).</string>
+    <string name="err_generate">Error while generating the answer.</string>
+    <string name="err_last_crash">TUC crashed last time. Error:</string>
+    <string name="err_last_load">The app closed while loading %1$s. The phone most likely ran out of memory (RAM). Try a smaller model (0.5B-1.5B, Q4).</string>
+    <string name="warn_memory">%1$s\nWarning: model is %2$d MB, but only %3$d MB RAM is free. Loading may fail. Close other apps or use a smaller model.</string>
 </resources>
