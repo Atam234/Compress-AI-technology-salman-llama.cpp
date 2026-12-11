@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">TUC</string>
+    <string name="tagline">On-device AI - powered by llama.cpp</string>
+    <string name="model_none">No model loaded. Tap the folder button to pick a GGUF file.</string>
+    <string name="hint_pick_model">Pick a GGUF model to start</string>
+    <string name="hint_type">Message TUC...</string>
+    <string name="hint_parsing">Reading GGUF...</string>
+    <string name="hint_copying">Copying model...</string>
+    <string name="hint_loading">Loading model...</string>
+    <string name="toast_empty">Message is empty</string>
+    <string name="cd_action">Pick model or send message</string>
+    <string name="cd_logo">TUC logo</string>
+</resources>

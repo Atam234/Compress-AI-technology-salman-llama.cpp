@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.Tuc" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/tuc_cream</item>
+        <item name="colorOnPrimary">@color/tuc_black</item>
+        <item name="colorPrimaryContainer">@color/tuc_sand</item>
+        <item name="colorOnPrimaryContainer">@color/tuc_black</item>
+        <item name="colorSecondary">@color/tuc_sand</item>
+        <item name="colorOnSecondary">@color/tuc_black</item>
+        <item name="colorSurface">@color/tuc_black</item>
+        <item name="colorOnSurface">@color/tuc_cream</item>
+        <item name="android:colorBackground">@color/tuc_black</item>
+        <item name="android:windowBackground">@color/tuc_black</item>
+        <item name="android:statusBarColor">@color/tuc_black</item>
+        <item name="android:navigationBarColor">@color/tuc_black</item>
+        <item name="android:textColorHint">@color/tuc_text_muted</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

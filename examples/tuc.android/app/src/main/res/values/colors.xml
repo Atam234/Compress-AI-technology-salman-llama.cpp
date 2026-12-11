@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tuc_black">#FF1C1C1C</color>
+    <color name="tuc_surface">#FF262626</color>
+    <color name="tuc_surface_high">#FF303030</color>
+    <color name="tuc_cream">#FFF7F2EA</color>
+    <color name="tuc_sand">#FFE8D3BC</color>
+    <color name="tuc_sand_dark">#FFC9AE90</color>
+    <color name="tuc_text_muted">#FF9E968C</color>
+</resources>
