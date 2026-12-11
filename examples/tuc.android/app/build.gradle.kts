@@ -10,7 +10,7 @@ android {
     defaultConfig {
         applicationId = "com.tuc.app"
 
-        minSdk = 33
+        minSdk = 28
         targetSdk = 36
 
         versionCode = 1

@@ -36,7 +36,7 @@ jobs:
       - name: Build APK
         run: |
           cd examples/tuc.android
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug lintDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v6
